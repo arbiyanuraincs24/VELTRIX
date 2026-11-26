@@ -21,7 +21,10 @@ def home(request):
 @api_view(['POST'])
 def analyze_routes_api(request):
     try:
+        print("VELTRIX: API request received", flush=True)
+
         data = request.data
+        print("VELTRIX: Request data received", flush=True)
 
         required_fields = [
             'origin',
@@ -38,8 +41,15 @@ def analyze_routes_api(request):
                     'message': f'Missing field: {field}'
                 }, status=400)
 
+        print("VELTRIX: Validating request completed", flush=True)
+
         origin = get_coordinates(data['origin'])
+        print("VELTRIX: Origin geocoded", flush=True)
+
         destination = get_coordinates(data['destination'])
+        print("VELTRIX: Destination geocoded", flush=True)
+
+        print("VELTRIX: Starting route analysis", flush=True)
 
         result = analyze_trip(
             origin['latitude'],
@@ -51,6 +61,8 @@ def analyze_routes_api(request):
             float(data['load_weight'])
         )
 
+        print("VELTRIX: Route analysis completed", flush=True)
+
         return Response({
             'status': 'success',
             'message': result['message'],
@@ -61,7 +73,9 @@ def analyze_routes_api(request):
         })
 
     except (ValueError, TypeError) as error:
+        print("VELTRIX INPUT ERROR:", repr(error), flush=True)
         traceback.print_exc()
+
         return Response({
             'status': 'error',
             'message': str(error)
@@ -71,7 +85,7 @@ def analyze_routes_api(request):
         print("VELTRIX API ERROR:", repr(error), flush=True)
         traceback.print_exc()
 
-    return Response({
-        'status': 'error',
-        'message': str(error)
-    }, status=500)
+        return Response({
+            'status': 'error',
+            'message': str(error)
+        }, status=500)

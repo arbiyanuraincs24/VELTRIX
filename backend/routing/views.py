@@ -68,8 +68,10 @@ def analyze_routes_api(request):
         }, status=400)
 
     except Exception as error:
-        return Response({
-            'status': 'error',
-            'message': str(error),
-            'traceback': traceback.format_exc()
-        }, status=500)
+        print("VELTRIX API ERROR:", repr(error), flush=True)
+        traceback.print_exc()
+
+    return Response({
+        'status': 'error',
+        'message': str(error)
+    }, status=500)

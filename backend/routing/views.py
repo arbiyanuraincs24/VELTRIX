@@ -2,6 +2,7 @@
 from datetime import datetime
 import traceback
 import json
+import math
 
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -9,6 +10,23 @@ from rest_framework.utils.encoders import JSONEncoder
 
 from routing.route_analysis_service import analyze_trip
 from routing.geocoding_service import get_coordinates
+
+
+def find_invalid_numbers(value, path="response"):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            find_invalid_numbers(item, f"{path}.{key}")
+
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            find_invalid_numbers(item, f"{path}[{index}]")
+
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            print(
+                f"VELTRIX INVALID NUMBER: {path} = {value}",
+                flush=True
+            )
 
 
 @api_view(['GET'])
@@ -75,6 +93,8 @@ def analyze_routes_api(request):
         }
 
         print("VELTRIX: Checking JSON serialization", flush=True)
+
+        find_invalid_numbers(response_data)
 
         json.dumps(
             response_data,

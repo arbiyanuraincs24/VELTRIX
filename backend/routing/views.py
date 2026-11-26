@@ -1,6 +1,6 @@
 
-
 from datetime import datetime
+import traceback
 
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -16,8 +16,6 @@ def home(request):
         "message": "VELTRIX Backend is working!",
         "system": "Weather-Aware Truck Routing"
     })
-
-
 
 
 @api_view(['POST'])
@@ -63,12 +61,14 @@ def analyze_routes_api(request):
         })
 
     except (ValueError, TypeError) as error:
+        traceback.print_exc()
         return Response({
             'status': 'error',
             'message': str(error)
         }, status=400)
 
     except Exception as error:
+        traceback.print_exc()
         return Response({
             'status': 'error',
             'message': str(error)

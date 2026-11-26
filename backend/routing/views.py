@@ -68,8 +68,8 @@ def analyze_routes_api(request):
         }, status=400)
 
     except Exception as error:
-        traceback.print_exc()
         return Response({
             'status': 'error',
-            'message': str(error)
+            'message': str(error),
+            'traceback': traceback.format_exc()
         }, status=500)

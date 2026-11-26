@@ -1,29 +1,32 @@
 
+import os
 import requests
 from datetime import datetime
 
-WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
+WEATHER_API_URL = "https://api.weatherapi.com/v1/forecast.json"
 
 
 def get_weather_forecast(latitude, longitude):
+    api_key = os.getenv("WEATHER_API_KEY")
+
+    if not api_key:
+        print("VELTRIX WEATHER ERROR: WEATHER_API_KEY is missing", flush=True)
+        return {
+            "status": "unavailable",
+            "message": "Weather API key is not configured"
+        }
+
     params = {
-        "latitude": latitude,
-        "longitude": longitude,
-        "hourly": [
-            "wind_speed_10m",
-            "rain",
-            "snowfall"
-        ],
-        "forecast_days": 3,
-        "wind_speed_unit": "mph",
-        "precipitation_unit": "inch",
-        "timezone": "auto"
+        "key": api_key,
+        "q": f"{latitude},{longitude}",
+        "days": 3,
+        "aqi": "no",
+        "alerts": "no"
     }
 
     try:
         print(
-            f"VELTRIX WEATHER: Requesting forecast for "
-            f"{latitude}, {longitude}",
+            f"VELTRIX WEATHER: Requesting forecast for {latitude}, {longitude}",
             flush=True
         )
 
@@ -33,30 +36,36 @@ def get_weather_forecast(latitude, longitude):
             timeout=30
         )
 
-        print(
-            f"VELTRIX WEATHER: HTTP status {response.status_code}",
-            flush=True
-        )
-
         response.raise_for_status()
-
         data = response.json()
-        hourly = data.get("hourly")
 
-        if not hourly:
-            print(
-                f"VELTRIX WEATHER: Missing hourly data: {data}",
-                flush=True
-            )
+        forecast_days = data.get("forecast", {}).get("forecastday", [])
 
+        if not forecast_days:
             return {
                 "status": "unavailable",
-                "message": "Weather forecast data unavailable"
+                "message": "No forecast data returned"
             }
 
+        times = []
+        wind_values = []
+        rain_values = []
+        snow_values = []
+
+        for day in forecast_days:
+            for hour in day.get("hour", []):
+                times.append(hour.get("time"))
+                wind_values.append(hour.get("wind_mph"))
+                rain_values.append(hour.get("precip_in"))
+
+                snow_cm = hour.get("snow_cm")
+                snow_values.append(
+                    round(snow_cm / 2.54, 4)
+                    if snow_cm is not None else None
+                )
+
         print(
-            f"VELTRIX WEATHER: Forecast received for "
-            f"{data.get('timezone')}",
+            f"VELTRIX WEATHER: Received {len(times)} hourly forecasts",
             flush=True
         )
 
@@ -64,12 +73,12 @@ def get_weather_forecast(latitude, longitude):
             "status": "success",
             "latitude": latitude,
             "longitude": longitude,
-            "timezone": data.get("timezone"),
+            "timezone": data.get("location", {}).get("tz_id"),
             "hourly": {
-                "time": hourly.get("time", []),
-                "wind_speed": hourly.get("wind_speed_10m", []),
-                "rain": hourly.get("rain", []),
-                "snowfall": hourly.get("snowfall", [])
+                "time": times,
+                "wind_speed": wind_values,
+                "rain": rain_values,
+                "snowfall": snow_values
             }
         }
 
@@ -79,23 +88,13 @@ def get_weather_forecast(latitude, longitude):
             flush=True
         )
 
-        if error.response is not None:
+        try:
             print(
-                f"VELTRIX WEATHER RESPONSE: "
-                f"{error.response.text[:1000]}",
+                f"VELTRIX WEATHER RESPONSE: {response.text[:1000]}",
                 flush=True
             )
-
-        return {
-            "status": "unavailable",
-            "message": str(error)
-        }
-
-    except (ValueError, KeyError) as error:
-        print(
-            f"VELTRIX WEATHER DATA ERROR: {repr(error)}",
-            flush=True
-        )
+        except Exception:
+            pass
 
         return {
             "status": "unavailable",
@@ -107,14 +106,15 @@ def get_weather_at_eta(weather_data, eta):
     if weather_data.get("status") != "success":
         return {
             "status": "unavailable",
-            "message": weather_data.get(
-                "message",
-                "Weather data is unavailable"
-            )
+            "message": "Weather data is unavailable"
         }
 
     if isinstance(eta, str):
         eta = datetime.fromisoformat(eta)
+
+    # Forecast timestamps are local to the checkpoint location.
+    if eta.tzinfo is not None:
+        eta = eta.replace(tzinfo=None)
 
     hourly = weather_data.get("hourly", {})
     times = hourly.get("time", [])
@@ -125,80 +125,58 @@ def get_weather_at_eta(weather_data, eta):
             "message": "No forecast timestamps available"
         }
 
-    try:
-        forecast_times = [
-            datetime.fromisoformat(time)
-            for time in times
-        ]
+    forecast_times = [
+        datetime.strptime(value, "%Y-%m-%d %H:%M")
+        for value in times
+    ]
 
-        # Open-Meteo returns local forecast timestamps.
-        # Compare them using the same timezone representation.
-        if eta.tzinfo is not None:
-            eta = eta.replace(tzinfo=None)
-
-        closest_index = min(
-            range(len(forecast_times)),
-            key=lambda i: abs(
-                (forecast_times[i] - eta).total_seconds()
-            )
+    closest_index = min(
+        range(len(forecast_times)),
+        key=lambda i: abs(
+            (forecast_times[i] - eta).total_seconds()
         )
+    )
 
-        difference = abs(
-            (forecast_times[closest_index] - eta).total_seconds()
-        )
+    difference = abs(
+        (forecast_times[closest_index] - eta).total_seconds()
+    )
 
-        if difference > 3600:
-            print(
-                f"VELTRIX WEATHER: No matching forecast. "
-                f"ETA={eta}, closest="
-                f"{forecast_times[closest_index]}, "
-                f"difference={difference} seconds",
-                flush=True
-            )
-
-            return {
-                "status": "unavailable",
-                "message": "No nearby hourly forecast available"
-            }
-
-        wind_values = hourly.get("wind_speed", [])
-        rain_values = hourly.get("rain", [])
-        snow_values = hourly.get("snowfall", [])
-
-        wind = (
-            wind_values[closest_index]
-            if closest_index < len(wind_values) else None
-        )
-
-        rain = (
-            rain_values[closest_index]
-            if closest_index < len(rain_values) else None
-        )
-
-        snow = (
-            snow_values[closest_index]
-            if closest_index < len(snow_values) else None
-        )
-
-        return {
-            "status": "success",
-            "forecast_time": forecast_times[closest_index].isoformat(),
-            "forecast_index": closest_index,
-            "wind_mph": wind,
-            "rain_inches": rain,
-            "snowfall_inches": (
-                round(snow / 2.54, 4)
-                if snow is not None else None
-            )
-        }
-
-    except (ValueError, TypeError, IndexError) as error:
-        print(
-            f"VELTRIX WEATHER ETA ERROR: {repr(error)}",
-            flush=True
-        )
-
+    if difference > 3600:
         return {
             "status": "unavailable",
-            "message": str(error)
+            "message": "No nearby hourly forecast available"
         }
+
+    wind_values = hourly.get("wind_speed", [])
+    rain_values = hourly.get("rain", [])
+    snow_values = hourly.get("snowfall", [])
+
+    wind = (
+        wind_values[closest_index]
+        if closest_index < len(wind_values) else None
+    )
+
+    rain = (
+        rain_values[closest_index]
+        if closest_index < len(rain_values) else None
+    )
+
+    snow = (
+        snow_values[closest_index]
+        if closest_index < len(snow_values) else None
+    )
+
+    if wind is None or rain is None or snow is None:
+        return {
+            "status": "unavailable",
+            "message": "Incomplete weather forecast values"
+        }
+
+    return {
+        "status": "success",
+        "forecast_time": forecast_times[closest_index].isoformat(),
+        "forecast_index": closest_index,
+        "wind_mph": wind,
+        "rain_inches": rain,
+        "snowfall_inches": snow
+    }

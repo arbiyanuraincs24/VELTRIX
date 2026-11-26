@@ -43,10 +43,12 @@ def analyze_route(route):
             )
             analyzed_miles += segment_miles
 
-    average_risk = (
-        weighted_risk / analyzed_miles
-        if analyzed_miles > 0 else float("inf")
-    )
+    if analyzed_miles > 0:
+        average_risk = round(
+            weighted_risk / analyzed_miles, 2
+        )
+    else:
+        average_risk = None
 
     unsafe = any(
         checkpoint["risk_level"] == "No Travel"
@@ -55,10 +57,10 @@ def analyze_route(route):
 
     return {
         **route,
-        "severe_miles": severe_miles,
-        "high_miles": high_miles,
-        "average_risk": round(average_risk, 2),
-        "unavailable_miles": unavailable_miles,
+        "severe_miles": round(severe_miles, 2),
+        "high_miles": round(high_miles, 2),
+        "average_risk": average_risk,
+        "unavailable_miles": round(unavailable_miles, 2),
         "unsafe": unsafe
     }
 
@@ -72,6 +74,7 @@ def recommend_safest_route(routes):
         route for route in analyzed_routes
         if not route["unsafe"]
         and route["unavailable_miles"] == 0
+        and route["average_risk"] is not None
     ]
 
     if not safe_routes:

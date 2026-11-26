@@ -1,9 +1,11 @@
 
 from datetime import datetime
 import traceback
+import json
 
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
+from rest_framework.utils.encoders import JSONEncoder
 
 from routing.route_analysis_service import analyze_trip
 from routing.geocoding_service import get_coordinates
@@ -63,14 +65,26 @@ def analyze_routes_api(request):
 
         print("VELTRIX: Route analysis completed", flush=True)
 
-        return Response({
+        response_data = {
             'status': 'success',
             'message': result['message'],
             'recommendation': result['recommendation'],
             'routes': result['routes'],
             'origin': origin,
             'destination': destination
-        })
+        }
+
+        print("VELTRIX: Checking JSON serialization", flush=True)
+
+        json.dumps(
+            response_data,
+            cls=JSONEncoder,
+            allow_nan=False
+        )
+
+        print("VELTRIX: JSON serialization successful", flush=True)
+
+        return Response(response_data)
 
     except (ValueError, TypeError) as error:
         print("VELTRIX INPUT ERROR:", repr(error), flush=True)
